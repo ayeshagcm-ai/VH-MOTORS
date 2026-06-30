@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import type { Session } from "@supabase/supabase-js";
+import Image from "next/image";
 import { supabase } from "@/lib/supabase";
 import type {
   BankCarStatus,
@@ -38,6 +39,9 @@ const statusClassMap: Record<string, string> = {
   Approved: "badge badge-green",
   Canceled: "badge badge-red",
 };
+
+const missingSupabaseMessage =
+  "Missing Supabase environment variables. Set NEXT_PUBLIC_SUPABASE_URL and NEXT_PUBLIC_SUPABASE_ANON_KEY.";
 
 interface DealerFormState {
   dealer_name: string;
@@ -152,8 +156,8 @@ function displayDate(value: string | null): string {
 
 export default function CarTrackerApp() {
   const [session, setSession] = useState<Session | null>(null);
-  const [authLoading, setAuthLoading] = useState(true);
-  const [authError, setAuthError] = useState("");
+  const [authLoading, setAuthLoading] = useState(Boolean(supabase));
+  const [authError, setAuthError] = useState(supabase ? "" : missingSupabaseMessage);
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [isSignUp, setIsSignUp] = useState(false);
@@ -185,8 +189,10 @@ export default function CarTrackerApp() {
   const [bankDocumentFile, setBankDocumentFile] = useState<File | null>(null);
 
   useEffect(() => {
+    if (!supabase) return;
+
     const boot = async () => {
-      const { data, error } = await supabase.auth.getSession();
+      const { data, error } = await supabase!.auth.getSession();
       if (error) {
         setAuthError(error.message);
       }
@@ -197,7 +203,7 @@ export default function CarTrackerApp() {
 
     const {
       data: { subscription },
-    } = supabase.auth.onAuthStateChange((_event, nextSession) => {
+    } = supabase!.auth.onAuthStateChange((_event, nextSession) => {
       setSession(nextSession);
     });
 
@@ -205,17 +211,21 @@ export default function CarTrackerApp() {
   }, []);
 
   useEffect(() => {
-    if (!session) return;
+    if (!session || !supabase) return;
     void refreshAllData();
   }, [session]);
 
   async function refreshAllData() {
+    if (!supabase) {
+      setDataError(missingSupabaseMessage);
+      return;
+    }
     setLoadingData(true);
     setDataError("");
     const [dealerRes, inventoryRes, bankRes] = await Promise.all([
-      supabase.from("dealer_purchases").select("*").order("created_at", { ascending: false }),
-      supabase.from("inventory_sales").select("*").order("created_at", { ascending: false }),
-      supabase.from("bank_finance_cases").select("*").order("created_at", { ascending: false }),
+      supabase!.from("dealer_purchases").select("*").order("created_at", { ascending: false }),
+      supabase!.from("inventory_sales").select("*").order("created_at", { ascending: false }),
+      supabase!.from("bank_finance_cases").select("*").order("created_at", { ascending: false }),
     ]);
 
     if (dealerRes.error || inventoryRes.error || bankRes.error) {
@@ -236,6 +246,10 @@ export default function CarTrackerApp() {
   async function handleAuthSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setAuthError("");
+    if (!supabase) {
+      setAuthError(missingSupabaseMessage);
+      return;
+    }
     const normalizedEmail = email.trim().toLowerCase();
     if (!normalizedEmail || !password) {
       setAuthError("Email and password are required.");
@@ -243,8 +257,8 @@ export default function CarTrackerApp() {
     }
 
     const response = isSignUp
-      ? await supabase.auth.signUp({ email: normalizedEmail, password })
-      : await supabase.auth.signInWithPassword({ email: normalizedEmail, password });
+      ? await supabase!.auth.signUp({ email: normalizedEmail, password })
+      : await supabase!.auth.signInWithPassword({ email: normalizedEmail, password });
 
     if (response.error) {
       setAuthError(response.error.message);
@@ -254,7 +268,8 @@ export default function CarTrackerApp() {
   }
 
   async function handleSignOut() {
-    await supabase.auth.signOut();
+    if (!supabase) return;
+    await supabase!.auth.signOut();
     setSession(null);
   }
 
@@ -321,6 +336,7 @@ export default function CarTrackerApp() {
 
   async function submitDealerForm(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (!supabase) return;
     const paymentGiven = toNumber(dealerForm.payment_given);
     const totalPrice = toNumber(dealerForm.total_price);
     const payload = {
@@ -332,13 +348,13 @@ export default function CarTrackerApp() {
     };
 
     if (editingDealerId) {
-      const { error } = await supabase.from("dealer_purchases").update(payload).eq("id", editingDealerId);
+      const { error } = await supabase!.from("dealer_purchases").update(payload).eq("id", editingDealerId);
       if (error) {
         setDataError(error.message);
         return;
       }
     } else {
-      const { error } = await supabase.from("dealer_purchases").insert(payload);
+      const { error } = await supabase!.from("dealer_purchases").insert(payload);
       if (error) {
         setDataError(error.message);
         return;
@@ -352,6 +368,7 @@ export default function CarTrackerApp() {
 
   async function submitInventoryForm(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (!supabase) return;
     const totalSalePrice = toNumber(inventoryForm.total_sale_price);
     const amountReceived = toNumber(inventoryForm.amount_received_from_client);
     let receiptPath: string | null = null;
@@ -359,7 +376,7 @@ export default function CarTrackerApp() {
     if (inventoryReceiptFile) {
       const extension = inventoryReceiptFile.name.split(".").pop() ?? "bin";
       const fileName = `${crypto.randomUUID()}.${extension}`;
-      const { data, error } = await supabase.storage
+      const { data, error } = await supabase!.storage
         .from("module2-receipts")
         .upload(fileName, inventoryReceiptFile, { upsert: false });
       if (error) {
@@ -387,13 +404,13 @@ export default function CarTrackerApp() {
     };
 
     if (editingInventoryId) {
-      const { error } = await supabase.from("inventory_sales").update(payload).eq("id", editingInventoryId);
+      const { error } = await supabase!.from("inventory_sales").update(payload).eq("id", editingInventoryId);
       if (error) {
         setDataError(error.message);
         return;
       }
     } else {
-      const { error } = await supabase.from("inventory_sales").insert(payload);
+      const { error } = await supabase!.from("inventory_sales").insert(payload);
       if (error) {
         setDataError(error.message);
         return;
@@ -408,6 +425,7 @@ export default function CarTrackerApp() {
 
   async function submitBankForm(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (!supabase) return;
     const totalSalePrice = toNumber(bankForm.total_sale_price);
     const amountReceived = toNumber(bankForm.amount_received_from_client);
     let documentPath: string | null = null;
@@ -415,7 +433,7 @@ export default function CarTrackerApp() {
     if (bankDocumentFile) {
       const extension = bankDocumentFile.name.split(".").pop() ?? "bin";
       const fileName = `${crypto.randomUUID()}.${extension}`;
-      const { data, error } = await supabase.storage
+      const { data, error } = await supabase!.storage
         .from("module3-documents")
         .upload(fileName, bankDocumentFile, { upsert: false });
       if (error) {
@@ -439,13 +457,13 @@ export default function CarTrackerApp() {
     };
 
     if (editingBankId) {
-      const { error } = await supabase.from("bank_finance_cases").update(payload).eq("id", editingBankId);
+      const { error } = await supabase!.from("bank_finance_cases").update(payload).eq("id", editingBankId);
       if (error) {
         setDataError(error.message);
         return;
       }
     } else {
-      const { error } = await supabase.from("bank_finance_cases").insert(payload);
+      const { error } = await supabase!.from("bank_finance_cases").insert(payload);
       if (error) {
         setDataError(error.message);
         return;
@@ -459,9 +477,10 @@ export default function CarTrackerApp() {
   }
 
   async function deleteRecord(table: "dealer_purchases" | "inventory_sales" | "bank_finance_cases", id: string) {
+    if (!supabase) return;
     const accepted = window.confirm("Delete this record?");
     if (!accepted) return;
-    const { error } = await supabase.from(table).delete().eq("id", id);
+    const { error } = await supabase!.from(table).delete().eq("id", id);
     if (error) {
       setDataError(error.message);
       return;
@@ -470,6 +489,7 @@ export default function CarTrackerApp() {
   }
 
   async function moveToInventory(record: DealerPurchaseRecord) {
+    if (!supabase) return;
     const { count, error: countError } = await supabase
       .from("inventory_sales")
       .select("id", { count: "exact", head: true })
@@ -497,7 +517,7 @@ export default function CarTrackerApp() {
       amount_received_from_client: 0,
       balance_due: 0,
     };
-    const { error } = await supabase.from("inventory_sales").insert(payload);
+    const { error } = await supabase!.from("inventory_sales").insert(payload);
     if (error) {
       setDataError(error.message);
       return;
@@ -507,6 +527,7 @@ export default function CarTrackerApp() {
   }
 
   async function moveToBankFinance(record: InventoryRecord) {
+    if (!supabase) return;
     const { count, error: countError } = await supabase
       .from("bank_finance_cases")
       .select("id", { count: "exact", head: true })
@@ -539,7 +560,7 @@ export default function CarTrackerApp() {
       delivery_deadline: record.delivery_deadline,
       comments: record.comments,
     };
-    const { error } = await supabase.from("bank_finance_cases").insert(payload);
+    const { error } = await supabase!.from("bank_finance_cases").insert(payload);
     if (error) {
       setDataError(error.message);
       return;
@@ -549,8 +570,8 @@ export default function CarTrackerApp() {
   }
 
   function getFileUrl(bucket: "module2-receipts" | "module3-documents", path: string | null): string | null {
-    if (!path) return null;
-    return supabase.storage.from(bucket).getPublicUrl(path).data.publicUrl;
+    if (!path || !supabase) return null;
+    return supabase!.storage.from(bucket).getPublicUrl(path).data.publicUrl;
   }
 
   if (authLoading) {
@@ -1569,5 +1590,14 @@ function FilePreview({ url }: { url: string | null }) {
       </a>
     );
   }
-  return <img src={url} alt="Uploaded document thumbnail" className="thumbnail" />;
+  return (
+    <Image
+      src={url}
+      alt="Uploaded document thumbnail"
+      className="thumbnail"
+      width={76}
+      height={76}
+      unoptimized
+    />
+  );
 }
